@@ -25,26 +25,33 @@ typedef struct SchedulerMessage {
 
 typedef struct CameraMessage {
   uint32_t type;
+  union {
+    struct {
+      uint16_t target_id;
+    } take_picture;
+  }msg;
 };
 
 
-#define SPI_WRITE_IMG_MSG  1
-#define SPI_LORA_OFF_MSG   2
-#define SPI_LORA_ON_MSG    3
-#define SPI_LOG_MSG        4
-#define SPI_LORA_MODE_MSG  5
-#define SPI_LORA_WRITE_MSG 6
+#define SPI_WRITE_IMG_MSG   1
+#define SPI_LORA_OFF_MSG    2
+#define SPI_LORA_ON_MSG     3
+#define SPI_LOG_MSG         4
+#define SPI_LORA_MODE_MSG   5
+#define SPI_LORA_WRITE_MSG  6
+#define SPI_BOOT            7
 
 typedef struct SPIMessage {
   uint32_t type;
   union {
     struct {
-      uint8_t *compressed;
       uint8_t *uncompressed;
-      size_t len;
-      size_t uncomp_len;
+      size_t   uncomp_len;
+      Point    location;
+      uint32_t timestamp;
       uint8_t *info;
       uint8_t *info_len;
+      uint16_t target_id;
     } write_img;
     struct {
       char log[256];

@@ -2,6 +2,7 @@
 #include "messages.h"
 #include "esp_camera.h"
 #include "bitmap.h"
+#include "scheduler.h"
 
 
 #define	CAM_XMCLK	10
@@ -130,14 +131,7 @@ void process_image(size_t width, size_t height, pixformat_t format, uint8_t *buf
   Serial.println("capture");
   uint32_t zoom = 20;
 
-  //print the original buffer from the camera
-  //for(int i=0; i < height/zoom; i++) {
-  //    for(int j=0; j < width/zoom*2; j++){
-  //        Serial.print(grays[buf[i*(width*zoom) + j*zoom/2]>>5]);
-  //    }
-  //    Serial.println("");
-  //}
-
+  //checksum(outbuf, CAM_OUTBUFSIZE);
   // print the 2 bits per pixel result.
   for(int i=0; i < height/zoom; i++) {
       for(int j=0; j < width/zoom*2; j++){
@@ -145,6 +139,7 @@ void process_image(size_t width, size_t height, pixformat_t format, uint8_t *buf
       }
       Serial.println("");
   }
+  //checksum(outbuf, CAM_OUTBUFSIZE);
 
 
 }
@@ -186,7 +181,7 @@ esp_err_t camera_init(){
 }
 
 size_t camera_capture(){
-    ledc_timer_resume(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0);
+    //ledc_timer_resume(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0);
     unsigned long startTime = micros();
     //acquire a frame
     for(int i=0;i<5;i++){
@@ -206,65 +201,19 @@ size_t camera_capture(){
     //return the frame buffer back to the driver for reuse
     esp_camera_fb_return(fb);
 
+    checksum(outbuf, CAM_OUTBUFSIZE);
     // pause the clock for the camera and wait a little...
-    ledc_timer_pause(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0);
-    delay(1000);
+    //ledc_timer_pause(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0);
+    //delay(1000);
 
     Serial.print("capture elapsed: ");
     Serial.println(micros()-startTime);
     
     startTime = micros();
 
-    // Allocate the state statically or from the FreeRTOS heap
-    //void *lz4State = pvPortMalloc(sizeof(LZ4_stream_t)); 
-
-    size_t compressed_len = 0;
     size_t uncompressed_len = 0;
     static int total=CAM_OUTBUFSIZE;
-    
-    //compressed_len = ECL_NanoLZ_Compress_auto_ex2(ECL_NANOLZ_SCHEME1, 
-    //                                              outbuf, 
-    //                                              1000, 
-    //                                              compressedbuf, 
-    //                                              CAM_OUTBUFSIZE, 
-    //                                              ECL_NANO_LZ_GET_BOUND(1000), 
-    //                                              nullptr, 
-    //                                              nullptr, 
-    //                                              20);
 
-    //  compressed_len = LZ4_compress_destSize((const char *)outbuf, 
-    //                                         (char *)compressedbuf,
-    //                                         &total, 
-    //                                         180);
-    
-
-
-    //static size_t compressed_len = compress_img(outbuf,
-    //                                            CAM_OUTBUFSIZE, 
-    //                                            10, 
-    //                                            compressedbuf, 
-    //                                            CAM_OUTBUFSIZE, 
-    //                                            NULL);
-    //static size_t                compress(const uint8_t* input, size_t input_len, unsigned window_bits, uint8_t* output, size_t max_output, uint32_t* const out_time_us);
-    //size_t compressed_len = LZ_Compress((unsigned char *)outbuf, (unsigned char *)compressedbuf,50000);
-    Serial.print("uncompressed: ");
-    Serial.println(total);
-
-    Serial.print("compressed: ");
-    Serial.println(compressed_len);
-    
-    Serial.print("compression elapsed: ");
-    Serial.println(micros()-startTime);
-  
-
-
-    //startTime = micros();
-    //if(compressed_len){
-    //  uncompressed_len = LZ4_uncompress ((const char *)compressedbuf, (char *)outbuf, CAM_OUTBUFSIZE);
-    //}
-    //Serial.print("decompression elapsed: ");
-    //Serial.println(micros()-startTime);
-    return compressed_len;
 }
 
 
@@ -286,18 +235,15 @@ void CameraTask(void * parameter) {
  
   //Serial.println("allocating buffer");
   outbuf = (uint8_t *)malloc(CAM_OUTBUFSIZE);
-  //compressedbuf = (uint8_t *)malloc(10000);
-  compressedbuf = (uint8_t *)malloc(CAM_OUTBUFSIZE);
+
 
   if (outbuf == NULL ) {
     Serial.println("out buffer allocation failed");
   }
-  if (compressedbuf == NULL ) {
-    Serial.println("compressed buffer allocation failed");
-  }
+
 
   // turn off the clock to the camera...
-  ledc_timer_pause(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0);
+  //ledc_timer_pause(LEDC_LOW_SPEED_MODE, LEDC_TIMER_0);
   uint32_t num_pictures = 0;
 
   for(;;) {
@@ -309,11 +255,13 @@ void CameraTask(void * parameter) {
         case TAKE_PICTURE_MSG:
           if(num_pictures % 3 == 0){
             Serial.println("taking picture...");
-            size_t compressed_len = camera_capture();
-            SPIMessage file_written = {SPI_WRITE_IMG_MSG};
-            file_written.msg.write_img.compressed  = compressedbuf;
+            camera_capture();
+            SPIMessage file_written = {};
+            file_written.type                    = SPI_WRITE_IMG_MSG;
+            file_written.msg.write_img.location  = scoreboard.cur_location;
+            file_written.msg.write_img.timestamp = scoreboard.cur_time;
+            file_written.msg.write_img.target_id = cur_message.msg.take_picture.target_id;
             file_written.msg.write_img.uncompressed = outbuf;
-            file_written.msg.write_img.len = compressed_len;
             file_written.msg.write_img.uncomp_len = CAM_OUTBUFSIZE;
             xQueueSend(SPIQueue,
                        ( void * ) &file_written, 

@@ -2,7 +2,7 @@
 #include "messages.h"
 #include "wishlist.h"
 #include "navigation.h"
-
+#include "scheduler.h"
 
 
 
@@ -66,7 +66,8 @@ void get_distances(Point &newp) {
 }
 void change_position(Point &point){
   static uint32_t counter = 0;
-  // TODO: update target list, etc...
+
+  scoreboard.cur_location = point;
 
   //Serial.print("New Location: ");
   //Serial.print(lat);
@@ -77,14 +78,24 @@ void change_position(Point &point){
   get_distances(point);
   sort_targets();
 
-  Point target = { .lat = targets[sorted_targets[0]].lat, .lon = targets[sorted_targets[0]].lon};
+  uint16_t current_target_id = sorted_targets[0];
+
+  Point target = { .lat = targets[current_target_id].lat, 
+                   .lon = targets[current_target_id].lon};
+  
   Fix fix = build_fix(point,target,3.14159,.005);
   //print_point(point);
   //print_point(target);
   //print_point(fix.closest);
   print_fix(fix);
+
+
   // for now, just take a picture...
-  CameraMessage take_picture = {TAKE_PICTURE_MSG};
+  
+  CameraMessage take_picture = {};
+  take_picture.type                       = TAKE_PICTURE_MSG;
+  take_picture.msg.take_picture.target_id = current_target_id;
+  
   if (!counter) {
     Serial.println("Taking Picture!");
     xQueueSend(CameraQueue,
@@ -92,7 +103,7 @@ void change_position(Point &point){
                 ( TickType_t ) 0 );
     counter += 1;
   }
-
+  
 }
 
 
@@ -103,6 +114,11 @@ void SchedulerTask(void * parameter) {
 
 
   float lat_speed = 0;
+
+  SPIMessage boot_message{SPI_BOOT};
+  xQueueSend(SPIQueue,
+            ( void * ) &boot_message, 
+            ( TickType_t ) 0 );
 
   init_targets();
 

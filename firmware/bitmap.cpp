@@ -1,6 +1,6 @@
 #include "bitmap.h"
 #include <cstdio>
-
+#include <Arduino.h>
 #define MAX_REPEAT 254
 // total bytes: 786432
 // bytes per line: 512
@@ -16,7 +16,20 @@ int32_t miny = 100000;
 int32_t maxy = -100000;
 
 
+
+
+uint16_t checksum(uint8_t *buf, uint32_t len) {
+  uint16_t sum = 0;
+  for (int i = 0; i<len; i++){
+    sum += buf[i];
+  }
+  Serial.print("checksum=");
+  Serial.println(sum);
+  return sum;
+}
+
 uint32_t spiral_index(uint32_t pos) {
+  pos = pos % CAM_OUTBUFSIZE;
   uint8_t minor_spiral = pos         & 0xff;    // 16x16
   uint8_t mid_spiral   = (pos >> 8)  & 0x3f;    // 128x128
   uint8_t major_spiral = (pos >> 14) & 0xf;     // 512x512
@@ -104,28 +117,49 @@ void set_two_bytes(uint8_t *bitmap, uint32_t pos, uint16_t val) {
 //    }
 //}
 
+
+
+uint8_t num_repeats(uint8_t *input, uint32_t inpos) {
+  uint8_t cur_byte  = get_spiral_byte(input, inpos);
+  uint8_t next_byte = 0;
+  uint32_t i        = 0;
+  for (i = 1; i < MAX_REPEAT; i++) {
+    next_byte = get_spiral_byte(input, inpos+i);
+    if (next_byte != cur_byte) {
+      printf("-\n");
+      break;
+    } else {
+      printf("+\n");
+    }
+  }
+  printf("%d\n",i);
+  return i-1;
+}
+
+
+
 uint32_t compress_RLE_huffman_simple(uint8_t *input,  uint32_t startpos,
                                      uint8_t *output, size_t   outlen) {
-  uint32_t curpos  = startpos;
-  uint32_t consumed = 0;
-  uint8_t i        = 1;
+  uint32_t inpos  = startpos;
+  uint32_t outpos = 0;
+  uint32_t  i     = 1;
   
-  uint8_t cur_byte  = get_spiral_byte(input, curpos);
+  uint8_t cur_byte  = get_spiral_byte(input, inpos);
   uint8_t next_byte = 0;
-  while (curpos < outlen) {
+  while (outpos < outlen) {
     for (i = 1; i < MAX_REPEAT; i++) {
-      next_byte = get_spiral_byte(input, curpos+i);
+      next_byte = get_spiral_byte(input, inpos+i);
       if (next_byte != cur_byte) {
         break;
       }
     }
-    output[curpos]     = i-1; 
-    output[curpos+1]   = cur_byte;
-    consumed          += (i+1);
+    output[outpos]      = i-1; 
+    output[outpos+1]   = cur_byte;
+    inpos             += (i);
     cur_byte           = next_byte;
-    curpos            += 2;
+    outpos            += 2;
   }
-  return consumed;
+  return inpos-startpos;
 }
 
 void print_extents(void){
